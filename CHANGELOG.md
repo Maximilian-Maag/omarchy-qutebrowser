@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.19.6
+
+### Fixed
+- **`install.sh` no longer dies at the default-browser step in a Hyprland session.** Omarchy keeps
+  `x-scheme-handler/http` and `/https` in `$XDG_CURRENT_DESKTOP-mimeapps.list`
+  (`~/.config/hyprland-mimeapps.list`) pointed at `omarchy-browser.desktop`, the dispatcher that
+  hands the link to the running browser; the browser itself stays in `mimeapps.list`. `xdg-settings`
+  verifies a `set` by reading the handler back, and that read goes through the desktop list first —
+  so it saw `omarchy-browser.desktop`, concluded its own write had been lost, and exited 4, which
+  `set -e` turned into an aborted install inside step 6a: the MIME registrations and the theme state
+  never ran, `http` was left pointing at the dispatcher in the user's own `mimeapps.list` (what the
+  tool restores on its way out), and the run still looked like a completed install. Both tools are
+  now called the way Omarchy's own `omarchy-default-browser` calls them
+  (`env -u BROWSER XDG_CURRENT_DESKTOP=`), which also makes the values recorded for `--uninstall`
+  describe the file this installer writes, and a failing `set` is reported rather than fatal.
+  `remove_generated` no longer pipes `head` into `grep -q`, the same `pipefail` trap. New shell test
+  `tests/shell/test_install_default_browser.sh` drives both the install and the uninstall against a
+  sandbox that has that desktop list in place.
+
 ## 1.19.5
 
 ### Fixed

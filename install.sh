@@ -62,6 +62,19 @@ BROWSER_MIMES=(
   application/xml
 )
 
+# ── The xdg tools, as Omarchy itself calls them ──────────────────────────────
+# Omarchy routes link handlers through a desktop-specific list — $XDG_CURRENT_DESKTOP plus
+# "-mimeapps.list", so ~/.config/hyprland-mimeapps.list -> omarchy-browser.desktop, the
+# dispatcher entry that hands the click to the running default browser. xdg-settings verifies
+# a `set` by reading the handler back, and that read goes through the desktop list first: in
+# a Hyprland session it sees omarchy-browser.desktop, concludes its own write was lost, and
+# exits 4 — which `set -e` turned into an aborted install (everything after step 6a skipped,
+# while the script had already claimed the install). Omarchy's own omarchy-default-browser
+# clears XDG_CURRENT_DESKTOP for exactly this reason, and doing the same is also what keeps
+# the reads honest: they then describe the file this installer writes, the user's mimeapps.list.
+xdg_settings() { env -u BROWSER XDG_CURRENT_DESKTOP= xdg-settings "$@"; }
+xdg_mime() { env -u BROWSER XDG_CURRENT_DESKTOP= xdg-mime "$@"; }
+
 
 # ── Generated scripts ────────────────────────────────────────────────────────
 # Two greasemonkey scripts are written at install/run time instead of being copied, so
@@ -72,7 +85,11 @@ BROWSER_MIMES=(
 remove_generated() {
   local dest="$1"
   [[ -f $dest ]] || return 0
-  if head -n 12 "$dest" 2>/dev/null | grep -q "Maximilian-Maag/omarchy-qutebrowser"; then
+  # grep reads the first 12 lines through a pipe, and grep -q exits at the first match: the
+  # write head then still owes it raises SIGPIPE, which `set -o pipefail` reports as the
+  # pipeline's status — a matching script would be called foreign and kept. Read it the other
+  # way round: the pipe belongs to grep's input, not to the condition.
+  if grep -q "Maximilian-Maag/omarchy-qutebrowser" <(head -n 12 "$dest" 2>/dev/null); then
     rm -f "$dest"; echo "  Removed $dest"
   else
     echo "  WARNING: $dest is not ours — left alone."
@@ -119,10 +136,10 @@ revert_web_defaults() {
   while IFS='=' read -r key prev; do
     [[ -n $key ]] || continue
     if [[ $key == web-browser ]]; then
-      current="$(xdg-settings get default-web-browser 2>/dev/null || true)"
+      current="$(xdg_settings get default-web-browser 2>/dev/null || true)"
       [[ $current == "$QUTE_DESKTOP" ]] || continue
       if [[ -n $prev ]]; then
-        xdg-settings set default-web-browser "$prev" 2>/dev/null \
+        xdg_settings set default-web-browser "$prev" 2>/dev/null \
           && echo "  Default web browser restored to $prev" \
           || echo "  WARNING: could not restore the default web browser to $prev."
       else
@@ -132,10 +149,10 @@ revert_web_defaults() {
         echo "    xdg-settings set default-web-browser <name>.desktop"
       fi
     else
-      current="$(xdg-mime query default "$key" 2>/dev/null || true)"
+      current="$(xdg_mime query default "$key" 2>/dev/null || true)"
       [[ $current == "$QUTE_DESKTOP" ]] || continue
       if [[ -n $prev ]]; then
-        xdg-mime default "$prev" "$key" 2>/dev/null \
+        xdg_mime default "$prev" "$key" 2>/dev/null \
           && echo "  $key handed back to $prev" \
           || echo "  WARNING: could not hand $key back to $prev."
       else
@@ -316,26 +333,35 @@ echo "  Installed theme-set hook -> ~/.config/omarchy/hooks/theme-set.d/qutebrow
 # must not leave qutebrowser as its own fallback.
 mkdir -p "$STATE_DIR"
 if [[ ! -f $MIME_STATE ]]; then
-  prev_browser="$(xdg-settings get default-web-browser 2>/dev/null || true)"
+  prev_browser="$(xdg_settings get default-web-browser 2>/dev/null || true)"
   [[ $prev_browser == "$QUTE_DESKTOP" ]] && prev_browser=""
   {
     printf 'web-browser=%s\n' "$prev_browser"
     for mime in "${BROWSER_MIMES[@]}"; do
-      prev_handler="$(xdg-mime query default "$mime" 2>/dev/null || true)"
+      prev_handler="$(xdg_mime query default "$mime" 2>/dev/null || true)"
       [[ $prev_handler == "$QUTE_DESKTOP" ]] && prev_handler=""
       printf '%s=%s\n' "$mime" "$prev_handler"
     done
   } > "$MIME_STATE"
 fi
-CURRENT=$(xdg-settings get default-web-browser 2>/dev/null || echo "")
+CURRENT="$(xdg_settings get default-web-browser 2>/dev/null || echo "")"
 if [[ $CURRENT != "$QUTE_DESKTOP" ]]; then
-  xdg-settings set default-web-browser "$QUTE_DESKTOP"
-  echo "  Set user-level default browser (was: ${CURRENT:-none})"
+  # A `set` that fails must not take the rest of the install down with it: the registrations
+  # below are what makes a link land in qutebrowser, and step 7 still has to run. The failure
+  # that happens in practice is the read-back through the desktop-specific list (see
+  # xdg_settings above), so the fallback is named instead of leaving a half-installed plugin.
+  if xdg_settings set default-web-browser "$QUTE_DESKTOP"; then
+    echo "  Set user-level default browser (was: ${CURRENT:-none})"
+  else
+    echo "  WARNING: xdg-settings could not set the default browser; set it with:"
+    echo "    xdg-settings set default-web-browser $QUTE_DESKTOP"
+  fi
 else
   echo "  User default browser already set."
 fi
 for mime in "${BROWSER_MIMES[@]}"; do
-  xdg-mime default "$QUTE_DESKTOP" "$mime"
+  xdg_mime default "$QUTE_DESKTOP" "$mime" \
+    || echo "  WARNING: could not register $mime with xdg-mime."
 done
 echo "  Registered MIME types for user."
 
