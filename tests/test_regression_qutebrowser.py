@@ -55,6 +55,26 @@ class RegressionCase(unittest.TestCase):
         self.assertIsNotNone(cnn, "a whole word must still match")
         self.assertEqual(cnn.get("name"), "CNN")
 
+    def test_zoom_step_does_not_announce_the_saved_level(self):
+        """+, - and ,z+/,z- reloaded the page and printed "qute-zoom: ▲ 125% for … (saved)"
+        on every step. The zoom is visible in the page; the message was noise on every
+        keypress. The step must write only the zoom command to the FIFO."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            fifo = pathlib.Path(tmp) / "fifo"
+            fifo.write_text("")
+            os.environ["QUTE_FIFO"] = str(fifo)
+            os.environ["QUTE_URL"] = "https://example.test/page"
+            os.environ["XDG_STATE_HOME"] = tmp
+            try:
+                ns = load_userscript("qute-zoom")
+                ns["cmd_step"](+1)
+            finally:
+                for key in ("QUTE_FIFO", "QUTE_URL", "XDG_STATE_HOME"):
+                    os.environ.pop(key, None)
+            commands = fifo.read_text().splitlines()
+        self.assertEqual(commands, ["zoom 110"], "the step must not send a message")
+
     def test_zr_is_bound_to_zoom_reset(self):
         """,zr was bound to zoom-load — the same command as ,zl — while zoom-reset was
         defined and bound nowhere, so "forget this domain's zoom" could never reset."""

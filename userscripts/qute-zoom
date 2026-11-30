@@ -129,8 +129,6 @@ def cmd_step(direction: int) -> None:
     db[domain] = level
     save_zoom_db(db)
     fifo_cmd(f"zoom {level}")
-    arrow = "▲" if direction > 0 else "▼"
-    msg_info(f"qute-zoom: {arrow} {level}% for {domain} (saved)")
 
 
 def cmd_load() -> None:
