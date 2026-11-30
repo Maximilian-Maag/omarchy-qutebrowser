@@ -1,8 +1,12 @@
 # Changelog
 
-## 1.19.5
+## 1.19.6
 
 ### Fixed
+- **Zooming no longer announces the saved level.** `+`, `-`, `,z+` and `,z-` wrote a
+  `qute-zoom: ▲ 125% for … (saved)` message to the status bar on every step. The zoom is
+  visible in the page; the message was noise on every keypress. A step now writes only the
+  `zoom` command to the FIFO.
 - **No more Qt warnings on every `qutebrowser :command`.** The WebAuthn handler installed a 2 s
   sweep timer while the config was sourced, and a process started only to send a command to the
   running instance — `:jseval`, `:greasemonkey-reload`, `:adblock-update`, everything the
