@@ -1,8 +1,9 @@
 #!/bin/bash
 # omarchy-qutebrowser install script
 #
-#   ./install.sh             install / update everything
-#   ./install.sh --uninstall remove exactly what an install added, and only that
+#   ./install.sh                  install / update everything
+#   ./install.sh --uninstall      remove exactly what an install added, and only that
+#   ./install.sh --system-default re-apply only the system-wide browser registrations
 #
 # Run once after cloning the plugin, or re-run to update symlinks.
 
@@ -19,6 +20,109 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-qutebrowser"
 HOOK_DIR="$CONFIG_HOME/omarchy/hooks/theme-set.d"
 HOOK_NAME="qutebrowser-theme-set"
 MIME_STATE="$STATE_DIR/mime-defaults"
+
+# The system-wide default-browser locations. The overrides exist so the writes can
+# be exercised against a throwaway tree instead of the real /etc, /usr.
+ETC_XDG_MIMEAPPS="${OMARCHY_QUTE_ETC_XDG_MIMEAPPS:-/etc/xdg/mimeapps.list}"
+SYS_APPS_MIMEAPPS="${OMARCHY_QUTE_SYS_MIMEAPPS:-/usr/share/applications/mimeapps.list}"
+XWWW_LINK="${OMARCHY_QUTE_XWWW_LINK:-/usr/bin/x-www-browser}"
+XDGOPEN_LINK="${OMARCHY_QUTE_XDGOPEN_LINK:-/usr/bin/xdg-open-browser}"
+
+as_root() {  # run a command that writes a root-owned location
+  if (( EUID == 0 )); then "$@"
+  elif command -v sudo >/dev/null 2>&1; then sudo "$@"
+  else pkexec "$@"
+  fi
+}
+
+# ── the system-wide browser defaults ─────────────────────────────────────────
+# The complete new mimeapps.list is computed here, in the unprivileged shell, and
+# only then written: `awk < list | tee list` looks right and loses entries, because
+# tee truncates its target and the reader can lose what was in the file.
+mimeapps_with_qutebrowser() {  # stdin: the current list; stdout: the new one
+  awk -v desktop="$QUTE_DESKTOP" -v mimes="${BROWSER_MIMES[*]}" '
+    BEGIN { n = split(mimes, m, " "); for (i = 1; i <= n; i++) want[m[i]] = 1; header = 0 }
+    $0 == "[Default Applications]" {
+      print
+      if (!header) { for (i = 1; i <= n; i++) print m[i] "=" desktop }
+      header = 1
+      next
+    }
+    {
+      eq = index($0, "=")
+      if (eq > 0) { key = substr($0, 1, eq - 1); if (key in want) next }
+      print
+    }
+    END {
+      if (!header) {
+        print "[Default Applications]"
+        for (i = 1; i <= n; i++) print m[i] "=" desktop
+      }
+    }
+  '
+}
+
+# Replace a root-owned list with new content, all or nothing.
+#
+# tee-ing straight into the destination truncates it first: a failed or
+# interrupted write leaves the live file empty or half-written, and the retry then
+# reads the damaged file. The content is staged beside it — in the same root-owned
+# directory, so no user can pre-place or swap the staging path — and renamed over
+# the destination only once it has been written in full.
+write_mimeapps_list() {  # write_mimeapps_list <target> <content>
+  local target="$1" stage="$1.omarchy-new"
+  printf '%s\n' "$2" | as_root tee -- "$stage" >/dev/null || {
+    as_root rm -f -- "$stage"
+    return 1
+  }
+  as_root mv -f -- "$stage" "$target"
+}
+
+set_system_default() {
+  local qute_bin new_list
+
+  # Resolve the browser before touching anything: the lists point at a desktop
+  # file, and writing them for a binary that is not installed leaves the desktop
+  # pointing at nothing while reporting success.
+  qute_bin="${OMARCHY_QUTE_BIN:-$(command -v qutebrowser 2>/dev/null || true)}"
+  if [[ -z $qute_bin || ! -x $qute_bin ]]; then
+    echo "  ERROR: qutebrowser is not installed — system-wide defaults left unchanged." >&2
+    return 1
+  fi
+
+  # /etc/xdg/mimeapps.list — created when missing, replaced in place otherwise.
+  if [[ -f $ETC_XDG_MIMEAPPS ]]; then
+    new_list=$(mimeapps_with_qutebrowser <"$ETC_XDG_MIMEAPPS") || return 1
+  else
+    new_list=$(mimeapps_with_qutebrowser </dev/null) || return 1
+    as_root install -D -m 0644 /dev/null "$ETC_XDG_MIMEAPPS" || return 1
+  fi
+  write_mimeapps_list "$ETC_XDG_MIMEAPPS" "$new_list" || return 1
+  echo "  Written $ETC_XDG_MIMEAPPS"
+
+  # /usr/share/applications: keep one copy of what the system shipped, before the
+  # first patch. Nothing here deletes it: it is the only copy of the original.
+  if [[ -f $SYS_APPS_MIMEAPPS ]]; then
+    [[ -f ${SYS_APPS_MIMEAPPS}.bak.qutebrowser ]] ||
+      as_root cp -- "$SYS_APPS_MIMEAPPS" "${SYS_APPS_MIMEAPPS}.bak.qutebrowser" || return 1
+    new_list=$(mimeapps_with_qutebrowser <"$SYS_APPS_MIMEAPPS") || return 1
+    write_mimeapps_list "$SYS_APPS_MIMEAPPS" "$new_list" || return 1
+    echo "  Patched $SYS_APPS_MIMEAPPS"
+  else
+    echo "  WARNING: $SYS_APPS_MIMEAPPS not found — skipping"
+  fi
+
+  # Some apps (terminals, scripts) exec x-www-browser directly; point it at qute.
+  # The primary link must not be swallowed by `&&`: a failure there leaves the
+  # install claiming success with no system browser.
+  as_root ln -sfn -- "$qute_bin" "$XWWW_LINK" || return 1
+  echo "  Linked $XWWW_LINK -> $qute_bin"
+  # The xdg-open-browser alias is best effort: nothing requires it to exist.
+  as_root ln -sfn -- "$qute_bin" "$XDGOPEN_LINK" 2>/dev/null || true
+
+  as_root update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+  echo "  System-wide default browser set to qutebrowser."
+}
 
 # The exact artifacts install adds. --uninstall reverses these lists and nothing
 # else. It is one list rather than two so a script added to the install loop can
@@ -214,6 +318,15 @@ if [[ ${1:-} == --uninstall ]]; then
   exit 0
 fi
 
+# Re-apply only the system-wide browser registrations: the same fixed-argv writes
+# the install performs. This replaces the old bin/set-system-default, which had to
+# be run as root from the user's own checkout — a path a same-user process can
+# rewrite while the prompt is open.
+if [[ ${1:-} == --system-default ]]; then
+  set_system_default
+  exit 0
+fi
+
 echo "omarchy-qutebrowser: installing from $PLUGIN_DIR"
 
 # ── 1. Dependencies ──────────────────────────────────────────────────────────
@@ -341,14 +454,14 @@ echo "  Registered MIME types for user."
 
 # 6b. System-wide (requires root). --uninstall does not touch these: they need root
 # and the previous values were never recorded, so it names them instead of guessing.
+#
+# Every root write below is a fixed argv call made from this file: install.sh must
+# never hand root a pathname from this checkout. The checkout is user-writable, so
+# a same-user process could replace such a script while the sudo/pkexec
+# authorization is pending and have root run its code — the authorization is for
+# the writes this installer documents, not for executing whatever sits at a path.
 echo "  Setting system-wide default browser (requires sudo)..."
-if (( EUID == 0 )); then
-  bash "$PLUGIN_DIR/bin/set-system-default"
-elif command -v sudo >/dev/null 2>&1; then
-  sudo bash "$PLUGIN_DIR/bin/set-system-default"
-else
-  pkexec bash "$PLUGIN_DIR/bin/set-system-default"
-fi
+set_system_default
 
 # ── 7. Initial theme state ────────────────────────────────────────────────────
 mkdir -p "$STATE_DIR"

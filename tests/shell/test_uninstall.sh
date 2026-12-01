@@ -12,7 +12,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"
 SNAP="$(mktemp -d)"
-trap 'rm -rf "$TMP" "$SNAP"' EXIT
+SYSTMP="$(mktemp -d)"
+trap 'rm -rf "$TMP" "$SNAP" "$SYSTMP"' EXIT
 fails=0
 ok()  { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fails=$((fails + 1)); }
@@ -67,8 +68,23 @@ esac
 exit 0
 STUB
 
-# Never run the real system-default script: it writes /etc.
-printf '#!/bin/bash\nexit 0\n' > "$STUBS/sudo"
+# The privileged step no longer runs a script: install.sh performs the system-wide
+# writes itself, so it needs a qutebrowser to point at and somewhere to write. Keep
+# both outside $TMP — the round trip below diffs everything under it — and stub the
+# elevated commands to consume their input and do nothing, so no real path is touched.
+mkdir -p "$SYSTMP/etc-xdg" "$SYSTMP/usr-share-applications" "$SYSTMP/usr-bin"
+printf '[Default Applications]\n' > "$SYSTMP/etc-xdg/mimeapps.list"
+printf '[Default Applications]\n' > "$SYSTMP/usr-share-applications/mimeapps.list"
+export OMARCHY_QUTE_ETC_XDG_MIMEAPPS="$SYSTMP/etc-xdg/mimeapps.list"
+export OMARCHY_QUTE_SYS_MIMEAPPS="$SYSTMP/usr-share-applications/mimeapps.list"
+export OMARCHY_QUTE_XWWW_LINK="$SYSTMP/usr-bin/x-www-browser"
+export OMARCHY_QUTE_XDGOPEN_LINK="$SYSTMP/usr-bin/xdg-open-browser"
+export OMARCHY_QUTE_BIN="$STUBS/qutebrowser"
+printf '#!/bin/bash\nexit 0\n' > "$STUBS/qutebrowser"
+chmod +x "$STUBS/qutebrowser"
+
+# Never write /etc: the elevated commands drain stdin and succeed without doing it.
+printf '#!/bin/bash\ncat >/dev/null 2>&1\nexit 0\n' > "$STUBS/sudo"
 cp "$STUBS/sudo" "$STUBS/pkexec"
 
 # xdg-settings: one persisted value, exactly the one install reads and writes.
