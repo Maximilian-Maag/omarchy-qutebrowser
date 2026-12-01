@@ -62,38 +62,63 @@ mimeapps_with_qutebrowser() {  # stdin: the current list; stdout: the new one
   '
 }
 
+# Replace a root-owned list with new content, all or nothing.
+#
+# tee-ing straight into the destination truncates it first: a failed or
+# interrupted write leaves the live file empty or half-written, and the retry then
+# reads the damaged file. The content is staged beside it — in the same root-owned
+# directory, so no user can pre-place or swap the staging path — and renamed over
+# the destination only once it has been written in full.
+write_mimeapps_list() {  # write_mimeapps_list <target> <content>
+  local target="$1" stage="$1.omarchy-new"
+  printf '%s\n' "$2" | as_root tee -- "$stage" >/dev/null || {
+    as_root rm -f -- "$stage"
+    return 1
+  }
+  as_root mv -f -- "$stage" "$target"
+}
+
 set_system_default() {
   local qute_bin new_list
 
-  # /etc/xdg/mimeapps.list — created when missing, rewritten in place otherwise.
+  # Resolve the browser before touching anything: the lists point at a desktop
+  # file, and writing them for a binary that is not installed leaves the desktop
+  # pointing at nothing while reporting success.
+  qute_bin="${OMARCHY_QUTE_BIN:-$(command -v qutebrowser 2>/dev/null || true)}"
+  if [[ -z $qute_bin || ! -x $qute_bin ]]; then
+    echo "  ERROR: qutebrowser is not installed — system-wide defaults left unchanged." >&2
+    return 1
+  fi
+
+  # /etc/xdg/mimeapps.list — created when missing, replaced in place otherwise.
   if [[ -f $ETC_XDG_MIMEAPPS ]]; then
     new_list=$(mimeapps_with_qutebrowser <"$ETC_XDG_MIMEAPPS") || return 1
-    printf '%s\n' "$new_list" | as_root tee -- "$ETC_XDG_MIMEAPPS" >/dev/null
   else
     new_list=$(mimeapps_with_qutebrowser </dev/null) || return 1
-    as_root install -D -m 0644 /dev/null "$ETC_XDG_MIMEAPPS"
-    printf '%s\n' "$new_list" | as_root tee -- "$ETC_XDG_MIMEAPPS" >/dev/null
+    as_root install -D -m 0644 /dev/null "$ETC_XDG_MIMEAPPS" || return 1
   fi
+  write_mimeapps_list "$ETC_XDG_MIMEAPPS" "$new_list" || return 1
   echo "  Written $ETC_XDG_MIMEAPPS"
 
   # /usr/share/applications: keep one copy of what the system shipped, before the
   # first patch. Nothing here deletes it: it is the only copy of the original.
   if [[ -f $SYS_APPS_MIMEAPPS ]]; then
     [[ -f ${SYS_APPS_MIMEAPPS}.bak.qutebrowser ]] ||
-      as_root cp -- "$SYS_APPS_MIMEAPPS" "${SYS_APPS_MIMEAPPS}.bak.qutebrowser"
+      as_root cp -- "$SYS_APPS_MIMEAPPS" "${SYS_APPS_MIMEAPPS}.bak.qutebrowser" || return 1
     new_list=$(mimeapps_with_qutebrowser <"$SYS_APPS_MIMEAPPS") || return 1
-    printf '%s\n' "$new_list" | as_root tee -- "$SYS_APPS_MIMEAPPS" >/dev/null
+    write_mimeapps_list "$SYS_APPS_MIMEAPPS" "$new_list" || return 1
     echo "  Patched $SYS_APPS_MIMEAPPS"
   else
     echo "  WARNING: $SYS_APPS_MIMEAPPS not found — skipping"
   fi
 
   # Some apps (terminals, scripts) exec x-www-browser directly; point it at qute.
-  qute_bin="${OMARCHY_QUTE_BIN:-$(command -v qutebrowser 2>/dev/null || echo /usr/bin/qutebrowser)}"
-  if [[ -f $qute_bin ]]; then
-    as_root ln -sfn -- "$qute_bin" "$XWWW_LINK" && echo "  Linked $XWWW_LINK -> $qute_bin"
-    as_root ln -sfn -- "$qute_bin" "$XDGOPEN_LINK" 2>/dev/null || true
-  fi
+  # The primary link must not be swallowed by `&&`: a failure there leaves the
+  # install claiming success with no system browser.
+  as_root ln -sfn -- "$qute_bin" "$XWWW_LINK" || return 1
+  echo "  Linked $XWWW_LINK -> $qute_bin"
+  # The xdg-open-browser alias is best effort: nothing requires it to exist.
+  as_root ln -sfn -- "$qute_bin" "$XDGOPEN_LINK" 2>/dev/null || true
 
   as_root update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
   echo "  System-wide default browser set to qutebrowser."
