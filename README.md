@@ -67,7 +67,8 @@ Two things are deliberately kept:
   `config.py`. Delete it, or move it back, yourself; the uninstall will not guess which of your
   own files to put in place.
 - The system-wide default-browser files (`/etc/xdg/mimeapps.list`,
-  `/usr/share/applications/mimeapps.list`, `/usr/bin/x-www-browser`), which need root.
+  `/usr/share/applications/mimeapps.list`, `/usr/bin/x-www-browser`), which need root. Re-apply them
+  without a full install with `./install.sh --system-default`.
 
 ### Personal overrides
 
@@ -516,8 +517,7 @@ omarchy-qutebrowser/
 ├── bin/
 │   ├── reader-server        — loopback bridge: serves reader page + POST /ai (local agent)
 │   ├── ai-fix-overblocking  — does this page's own JS look over-blocked? (used by ,af)
-│   ├── omarchy-cosmetic-update — rebuild the cosmetic-filter script from the filter lists
-│   └── set-system-default   — privileged: sets qutebrowser as system default browser
+│   └── omarchy-cosmetic-update — rebuild the cosmetic-filter script from the filter lists
 ├── install.sh               — one-shot installer
 └── manifest.json            — Omarchy plugin manifest
 ```

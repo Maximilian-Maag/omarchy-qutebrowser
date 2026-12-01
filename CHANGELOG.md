@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- **`install.sh` no longer runs a script from its own checkout as root.** It used to end with
+  `sudo bash "$PLUGIN_DIR/bin/set-system-default"` (or `pkexec`). `$PLUGIN_DIR` is the user's own
+  checkout, so any process running as that user could replace the file while the authorization
+  prompt was open and have root execute its code — the prompt asks for "set the default browser",
+  not "run whatever is at this path". Every root write is now a fixed-argv call to a system utility
+  made from `install.sh` itself (`install`, `tee`, `cp`, `ln`, `mkdir`, `update-desktop-database`),
+  and the new `mimeapps.list` is computed in the unprivileged shell and piped to root, so there is
+  no temporary file to swap either. `bin/set-system-default` is gone; `./install.sh
+  --system-default` re-applies just those writes.
+
 ## 1.19.5
 
 ### Fixed

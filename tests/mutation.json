@@ -289,10 +289,6 @@
   "max_mutants": 60,
   "exempt": [
     {
-      "path": "bin/set-system-default",
-      "reason": "bash wrapper over xdg-settings; covered by the shell test kind"
-    },
-    {
       "path": "config/config.py",
       "reason": "qutebrowser option assignments, plus the adblock stale-cache decision and the refresh callback - those helpers are tested (tests/test_unit_adblock_staleness.py, and test_integration_config_blocking.py drives the callback through injected qutebrowser modules); the bulk is option assignment with nothing worth scoring, and policy checks every option name exists"
     },
