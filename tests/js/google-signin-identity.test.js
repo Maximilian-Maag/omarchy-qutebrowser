@@ -25,13 +25,63 @@ function engineBrands() {
     ];
 }
 
+// What the engine's NavigatorUAData does: accessor properties on the class prototype, and a
+// high-entropy view that only a REAL instance can answer — calling it on a stand-in throws
+// "Illegal invocation", which is exactly how the old patch was caught.
+function makeUserAgentData(brands) {
+    class NavigatorUAData {
+        get brands() { return brands; }
+        get mobile() { return false; }
+        get platform() { return 'Linux'; }
+        getHighEntropyValues(hints) {
+            this.hints = hints;
+            this.calls = (this.calls || 0) + 1;
+            return Promise.resolve({
+                brands: brands,
+                mobile: false,
+                platform: 'Linux',
+                platformVersion: '7.2.15',
+                architecture: 'x86',
+                bitness: '64',
+                model: '',
+                uaFullVersion: '140.0.7339.264',
+                fullVersionList: [
+                    { brand: 'Not=A?Brand', version: '24.0.0.0' },
+                    { brand: 'Chromium', version: '140.0.7339.264' },
+                ],
+                wow64: false,
+            });
+        }
+        toJSON() { return { brands: brands, mobile: false, platform: 'Linux' }; }
+    }
+    const instance = new NavigatorUAData();
+    // The engine's own array, reachable even after the getter is patched: the "do not mutate"
+    // tests must look at what the engine holds, not at what the page now sees.
+    Object.defineProperty(instance, 'rawBrands', { value: brands });
+    return instance;
+}
+
+// A run() with a specific engine brand list, for the fallback and duplicate cases.
+function runWith(brands) {
+    const proto = {};
+    const real = makeUserAgentData(brands);
+    Object.defineProperty(proto, 'userAgentData', {
+        configurable: true, enumerable: true, get() { return real; },
+    });
+    Object.defineProperty(proto, 'pdfViewerEnabled', {
+        configurable: true, enumerable: true, get() { return false; },
+    });
+    const navigator = Object.create(proto);
+    const sandbox = { navigator, window: {}, Object, Array, Proxy };
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(SOURCE, sandbox);
+    return { navigator, real };
+}
+
 function run(skip) {
     const proto = {};
-    const real = {
-        brands: engineBrands(),
-        mobile: false,
-        platform: 'Linux',
-    };
+    const real = makeUserAgentData(engineBrands());
     Object.defineProperty(proto, 'userAgentData', {
         configurable: true, enumerable: true, get() { return real; },
     });
@@ -70,18 +120,7 @@ test('without a Chromium brand the major falls back to the engine brand', () => 
     // Exercises the `(source[0] && source[0].version) || ''` fallback: no Chromium entry means the
     // major comes from the first remaining brand. Written because the fallback is otherwise
     // unreachable and its mutants survived.
-    const proto = {};
-    Object.defineProperty(proto, 'userAgentData', {
-        configurable: true, enumerable: true,
-        get() {
-            return { brands: [{ brand: 'Not=A?Brand', version: '24' }], mobile: false, platform: 'Linux' };
-        },
-    });
-    const navigator = Object.create(proto);
-    const sandbox = { navigator, window: {}, Object, Array, Proxy };
-    sandbox.globalThis = sandbox;
-    vm.createContext(sandbox);
-    vm.runInContext(SOURCE, sandbox);
+    const { navigator } = runWith([{ brand: 'Not=A?Brand', version: '24' }]);
     const brands = navigator.userAgentData.brands;
     assert.strictEqual(brands[0].brand, 'Google Chrome');
     assert.strictEqual(brands[0].version, '24', 'falls back to the first engine brand');
@@ -89,9 +128,9 @@ test('without a Chromium brand the major falls back to the engine brand', () => 
 
 test('the engine\'s own brand list is not mutated', () => {
     const { real } = run();
-    assert.ok(!real.brands.some(b => b.brand === 'Google Chrome'),
+    assert.ok(!real.rawBrands.some(b => b.brand === 'Google Chrome'),
               'the correction must not write into the engine\'s array');
-    assert.strictEqual(real.brands.length, 2);
+    assert.strictEqual(real.rawBrands.length, 2);
 });
 
 test('mobile and platform are preserved rather than invented', () => {
@@ -153,10 +192,15 @@ test('the corrected userAgentData properties stay enumerable and configurable', 
     // A page can read these, and Chrome's are both. A non-enumerable or frozen value would itself
     // be a tell, so the flags are asserted rather than left to chance.
     const { navigator } = run();
-    for (const key of ['brands', 'mobile', 'platform']) {
-        const d = Object.getOwnPropertyDescriptor(navigator.userAgentData, key);
-        assert.strictEqual(d.enumerable, true, key + ' enumerable');
-        assert.strictEqual(d.configurable, true, key + ' configurable');
+    const uadProto = Object.getPrototypeOf(navigator.userAgentData);
+    const brands = Object.getOwnPropertyDescriptor(uadProto, 'brands');
+    // A class accessor is non-enumerable in the engine, and the patch keeps whatever it found;
+    // what must never change is configurability (nothing locked down) and function-ness.
+    assert.strictEqual(typeof brands.get, 'function', 'brands is still an accessor');
+    assert.strictEqual(brands.configurable, true, 'brands stays configurable');
+    for (const key of ['getHighEntropyValues', 'toJSON']) {
+        const d = Object.getOwnPropertyDescriptor(uadProto, key);
+        assert.strictEqual(d.configurable, true, key + ' stays configurable');
     }
 });
 
@@ -229,4 +273,35 @@ test('an absent userAgentData does not stop the other corrections', () => {
     assert.strictEqual(typeof window.chrome, 'object', 'window.chrome is still populated');
     assert.strictEqual(typeof window.chrome.csi, 'function');
     assert.strictEqual(navigator.pdfViewerEnabled, true, 'and the pdf answer is still corrected');
+});
+
+function items(brands) {
+    return Array.prototype.map.call(brands, (b) => b.brand);
+}
+
+test('the userAgentData instance stays the engine\'s own, never a stand-in', () => {
+    // The old patch returned a hand-built object whose prototype was NavigatorUAData.prototype;
+    // the DOM binding refused it ("Illegal invocation") and Google read that TypeError as
+    // tampering. The object must be the real one, so every method keeps working.
+    const { navigator, real } = run();
+    assert.strictEqual(navigator.userAgentData, real);
+});
+
+test('the high-entropy view agrees with the reduced brands and does not throw', async () => {
+    const { navigator, real } = run();
+    const values = await navigator.userAgentData.getHighEntropyValues(
+        ['brands', 'fullVersionList', 'platformVersion']);
+    assert.strictEqual(real.calls, 1, 'the engine method ran, on the real instance');
+    assert.deepStrictEqual(items(values.brands), ['Google Chrome', 'Chromium', 'Not=A?Brand']);
+    assert.deepStrictEqual(items(values.fullVersionList),
+                           ['Google Chrome', 'Chromium', 'Not=A?Brand']);
+    assert.strictEqual(values.fullVersionList[0].version, '140.0.7339.264',
+                       'the full version, not the major');
+    assert.strictEqual(values.platformVersion, '7.2.15', 'other fields pass through untouched');
+});
+
+test('toJSON agrees too, and stays synchronous', () => {
+    const { navigator } = run();
+    const json = navigator.userAgentData.toJSON();
+    assert.deepStrictEqual(items(json.brands), ['Google Chrome', 'Chromium', 'Not=A?Brand']);
 });

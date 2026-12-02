@@ -24,49 +24,83 @@
     'use strict';
     try {
         // navigator.userAgentData.brands says Chromium only; Chrome says "Google Chrome".
-        // Patch the PROTOTYPE getter - an own property on `navigator` is itself the tell.
-        var navProto = Object.getPrototypeOf(navigator);
-        var uadDesc = Object.getOwnPropertyDescriptor(navProto, 'userAgentData');
-        if (uadDesc && typeof uadDesc.get === 'function') {
-            var nativeGet = uadDesc.get;
-            Object.defineProperty(navProto, 'userAgentData', {
+        //
+        // Patch the CLASS PROTOTYPE - not the navigator instance (an own property there is itself
+        // the tell), and NOT by returning a stand-in object. The stand-in was a real bug:
+        // getHighEntropyValues() on it threw
+        //   TypeError: Failed to execute 'getHighEntropyValues' on 'NavigatorUAData':
+        //              Illegal invocation
+        // because a DOM binding refuses to run on anything that is not a genuine NavigatorUAData
+        // - and a TypeError where a page expects a promise is a louder tampering signal than the
+        // missing brand it was hiding. Measured on the live engine, then on Google's sign-in,
+        // which answers it with "This browser or app may not be secure".
+        //
+        // Two things QtWebEngine gets wrong, both measured on the live engine
+        // (brands = ["Not=A?Brand 24", "Chromium 140"]):
+        //  - the GREASE brand is listed FIRST; Chrome keeps it last, and the sec-ch-ua header
+        //    this config sends already puts it last, so the JS should agree with the header;
+        //  - "Google Chrome" is absent from every list, and the reduced and high-entropy lists
+        //    are read through different entry points, so both go through the same rewrite.
+        function chromeBrandList(source) {
+            if (!source || !source.length) { return source; }
+            var chromium = null;
+            var grease = [];
+            var rest = [];
+            Array.prototype.forEach.call(source, function (b) {
+                if (b.brand === 'Google Chrome') { return; }               // drop duplicates
+                if (/^Not.?A.?Brand$/i.test(b.brand)) { grease.push(b); return; }
+                if (b.brand === 'Chromium') { chromium = b; }
+                rest.push({ brand: b.brand, version: b.version });
+            });
+            // The major comes from the "Chromium" brand, never from source[0]: that is the GREASE
+            // version ("24") and would stamp "Google Chrome" with a version no Chrome has.
+            var major = (chromium && chromium.version) || (source[0] && source[0].version) || '';
+            return [{ brand: 'Google Chrome', version: major }].concat(rest, grease);
+        }
+
+        var uad = navigator.userAgentData;
+        var uadProto = uad && Object.getPrototypeOf(uad);
+        var brandsDesc = uadProto && Object.getOwnPropertyDescriptor(uadProto, 'brands');
+        if (brandsDesc && typeof brandsDesc.get === 'function') {
+            Object.defineProperty(uadProto, 'brands', {
                 configurable: true,
-                enumerable: uadDesc.enumerable,
-                get: function () {
-                    var real = nativeGet.call(this);
-                    if (!real || !real.brands) { return real; }
-                    var source = Array.prototype.map.call(real.brands, function (b) {
-                        return { brand: b.brand, version: b.version };
+                enumerable: brandsDesc.enumerable,
+                get: function () { return chromeBrandList(brandsDesc.get.call(this)); }
+            });
+        }
+
+        // The high-entropy view must say the same thing - and it must keep working. The original
+        // is called ON THE REAL INSTANCE, so the binding stays satisfied and nothing throws.
+        var hevDesc = uadProto && Object.getOwnPropertyDescriptor(uadProto, 'getHighEntropyValues');
+        if (hevDesc && typeof hevDesc.value === 'function') {
+            var realHev = hevDesc.value;
+            Object.defineProperty(uadProto, 'getHighEntropyValues', {
+                configurable: true, enumerable: hevDesc.enumerable, writable: true,
+                value: function (hints) {
+                    return Promise.resolve(realHev.call(this, hints)).then(function (values) {
+                        if (!values) { return values; }
+                        var out = {};
+                        for (var key in values) { out[key] = values[key]; }
+                        if (out.brands) { out.brands = chromeBrandList(out.brands); }
+                        if (out.fullVersionList) {
+                            out.fullVersionList = chromeBrandList(out.fullVersionList);
+                        }
+                        return out;
                     });
-                    // Rebuild the list the way Chrome orders it, and give "Google Chrome" the
-                    // engine's real major version. Two things QtWebEngine gets wrong here, both
-                    // measured on the live engine (brands = ["Not=A?Brand 24", "Chromium 140"]):
-                    //  - the GREASE brand is listed FIRST; Chrome keeps it last, and the
-                    //    sec-ch-ua header this config sends already puts it last, so the JS should
-                    //    agree with the header;
-                    //  - taking the version from brands[0] stamps "Google Chrome" with the grease
-                    //    version ("24") instead of the engine's major ("140") — a self-inflicted
-                    //    mismatch. Use the "Chromium" brand's version.
-                    var chromium = null;
-                    var grease = [];
-                    var rest = [];
-                    source.forEach(function (b) {
-                        if (b.brand === 'Google Chrome') { return; }               // drop duplicates
-                        if (/^Not.?A.?Brand$/i.test(b.brand)) { grease.push(b); return; }
-                        if (b.brand === 'Chromium') { chromium = b; }
-                        rest.push(b);
-                    });
-                    if (source.length) {
-                        var major = (chromium && chromium.version) ||
-                                    (source[0] && source[0].version) || '';
-                        source = [{ brand: 'Google Chrome', version: major }].concat(rest, grease);
-                    }
-                    var brands = source;
-                    return Object.create(Object.getPrototypeOf(real), {
-                        brands: { value: brands, enumerable: true, configurable: true },
-                        mobile: { value: real.mobile, enumerable: true, configurable: true },
-                        platform: { value: real.platform, enumerable: true, configurable: true }
-                    });
+                }
+            });
+        }
+
+        // toJSON() is the third view of the same list, and it is synchronous.
+        var jsonDesc = uadProto && Object.getOwnPropertyDescriptor(uadProto, 'toJSON');
+        if (jsonDesc && typeof jsonDesc.value === 'function') {
+            var realJson = jsonDesc.value;
+            Object.defineProperty(uadProto, 'toJSON', {
+                configurable: true, enumerable: jsonDesc.enumerable, writable: true,
+                value: function () {
+                    var values = realJson.call(this);
+                    if (values && values.brands) { values.brands = chromeBrandList(values.brands); }
+                    return values;
                 }
             });
         }
