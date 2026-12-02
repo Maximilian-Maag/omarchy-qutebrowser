@@ -126,8 +126,8 @@ bundled script on modern sign-in pages:
 - **Visible fields only**, and values are set via the native setter with
   `input`/`change`/`keyup`/`blur` events so React/Vue/Angular register them
 - **TOTP**: press `pt` with the code field focused
-- **Multiple accounts**: picked with `gum`/`fzf` in a floating terminal when
-  `rofi` is not installed
+- **Multiple accounts**: picked in the Omarchy application menu (centred, themed,
+  `gum` in a floating terminal only as a fallback)
 
 Requires `python-pynacl` (`omarchy pkg add python-pynacl`) — the install script handles this automatically.
 
@@ -168,7 +168,7 @@ When more than one entry matches a site (personal + work, two shops, …):
 | How | What happens |
 |-----|--------------|
 | `pw` (or `<Alt+Shift+u>`) | Fills the remembered account; **each further press advances** to the next match, and the status bar says which: `KeePassXC: account 2/3 — press again for the next, ,ka to pick` |
-| `,ka` | Opens a picker (gum, floating terminal). Entries read `group · title — login`, so two accounts on one site are told apart by their group and title, not just the username |
+| `,ka` | Opens the account picker in the Omarchy application menu — centred and themed, searched by typing, `Esc` cancels. Entries read `group · title — login`, so two accounts on one site are told apart by their group and title, not just the username |
 | `--account 2` / `--account me@corp.example` / `--account bbbb` / `--account Shop` | Picks match #2, by login, by uuid prefix, or by a title substring — and remembers it |
 | `--forget` | Forgets the remembered account for this domain |
 

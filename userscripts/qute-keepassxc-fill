@@ -28,6 +28,7 @@ import base64
 import json
 import os
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -383,7 +384,7 @@ def error(msg):
 #   --forget     forget the remembered account for this domain
 #
 # The memory lives in $XDG_STATE_HOME/omarchy-qutebrowser/keepassxc/accounts.json.
-def account_label(cred, i):
+def account_text(cred):
     """One human-readable line: group · title — login."""
     group = str(cred.get("group") or "").strip()
     name = str(cred.get("name") or cred.get("title") or "").strip()
@@ -392,7 +393,12 @@ def account_label(cred, i):
     label = " · ".join(bits) if bits else "(untitled entry)"
     if login and login not in label:
         label += " — " + login
-    return "%d\t%s" % (i + 1, label)
+    return label
+
+
+def account_label(cred, i):
+    """The gum list's numbered row: "<n>\t<label>"."""
+    return "%d\t%s" % (i + 1, account_text(cred))
 
 
 def _prefs_path():
@@ -483,8 +489,76 @@ def picker_command(domain, listfile, outfile, donefile):
 
 
 def open_picker(creds, url):
-    """gum in a floating terminal (rofi is usually absent). Returns an index or None."""
+    """Ask which account to use. Returns a 0-based index, or None.
+
+    The Omarchy menu comes first: it *is* the application menu, so the picker
+    opens centred and themed instead of as a stray terminal window, and it needs
+    no extra package. ``omarchy-menu-select`` exits 2 when the shell cannot
+    summon it — no Omarchy session, a dead shell socket — and 1 when the user
+    cancels; only the first case falls back to the gum terminal.
+    """
     domain = url.split("/")[2] if "//" in url else url
+    prompt = "KeePassXC — account for %s" % domain
+
+    if shutil.which("omarchy-menu-select"):
+        try:
+            done = subprocess.run(menu_argv(prompt, menu_options(creds)),
+                                  capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            return None            # a picker left open is a cancel, not an error
+        except OSError:
+            done = None            # could not exec it at all: try gum
+        if done is not None:
+            if done.returncode == 0:
+                index = parse_menu_choice(done.stdout)
+                if index is not None and index < len(creds):
+                    return index
+            elif done.returncode == 1:
+                return None        # cancelled: never open a second picker
+
+    return gum_picker(creds, domain)
+
+
+def menu_options(creds):
+    """One row per credential for the Omarchy menu: "<glyph>\t<label>\t<key>".
+
+    The key is the credential's index and it rides in the *subtext*, because the
+    menu returns "<label>\t<subtext>" and treats the subtext as the stable key
+    for same-named rows: labels are not unique (two entries can share group,
+    title and login), and the row's own glyph is dropped from the selection.
+    The glyph stays empty, so a row is label plus subtext and nothing else.
+    """
+    return ["\t%s\t%d" % (account_text(c), i) for i, c in enumerate(creds)]
+
+
+def menu_argv(prompt, options, width=640):
+    """argv for ``omarchy-menu-select``.
+
+    Every value is its own argv element and no shell is involved, so a host in
+    the prompt — attacker-influenced, see ``picker_command`` — needs no quoting.
+    ``--width`` is generous because a row reads "group · title — login".
+    """
+    return ["omarchy-menu-select", prompt, *options, "--", "--width", str(width)]
+
+
+def parse_menu_choice(text):
+    """The chosen credential's index from "<label>\t<index>", or None.
+
+    Split from the right: a title that itself contains a tab must not push the
+    key out of the last field.
+    """
+    line = (text or "").strip()
+    if "\t" not in line:
+        return None
+    try:
+        index = int(line.rsplit("\t", 1)[1].strip())
+    except ValueError:
+        return None
+    return index if index >= 0 else None
+
+
+def gum_picker(creds, domain):
+    """gum in a floating terminal (rofi is usually absent). Returns an index or None."""
     labels = [account_label(c, i) for i, c in enumerate(creds)]
     listfile = tempfile.NamedTemporaryFile("w", prefix="kpxc-list-", suffix=".txt", delete=False)
     listfile.write("\n".join(labels) + "\n")
