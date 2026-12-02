@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+- **The account picker is the application menu now.** `,ka` (and any prompt that finds more than one
+  entry) used to open `gum` in a floating terminal — a stray window wherever the compositor put it.
+  It now calls `omarchy-menu-select`, i.e. the same centred, themed menu as `omarchy menu`, searchable
+  by typing and cancelled with `Esc`. The credential's index travels in the row's *subtext*, which the
+  menu returns as the stable key, so two entries with identical group, title and login stay
+  distinguishable — their labels alone are not. `gum` remains the fallback for a session without the
+  shell (`omarchy-menu-select` exits 2 when it cannot summon the menu) and a cancel never opens a
+  second picker.
+
 ### Security
 - **`install.sh` no longer runs a script from its own checkout as root.** It used to end with
   `sudo bash "$PLUGIN_DIR/bin/set-system-default"` (or `pkexec`). `$PLUGIN_DIR` is the user's own

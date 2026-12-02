@@ -417,3 +417,109 @@ class PickerCommandCase(unittest.TestCase):
         # terminate the string; shlex.quote must decorate it instead.
         cmd = self.us.picker_command("a'b", "/l", "/o", "/d")
         self.assertIn('"\'"', cmd)
+
+
+class MenuPickerCase(unittest.TestCase):
+    """The Omarchy menu is the picker; gum is only the fallback.
+
+    It is the application menu, so the list of accounts opens centred and themed
+    instead of as a stray terminal window. What has to hold: one row per
+    credential, the credential's index carried in the subtext (labels are not
+    unique), the prompt delivered as its own argv element (the host comes from
+    the page), and a cancel that never opens a second picker.
+    """
+    @classmethod
+    def setUpClass(cls):
+        cls.us = load_userscript()
+
+    def setUp(self):
+        self.creds = [
+            {"group": "Work", "name": "FixUp", "login": "chef@example.test"},
+            {"group": "Work", "name": "FixUp", "login": "chef@example.test"},  # same label
+        ]
+        # The userscript's namespace is a fresh dict per load, so replacing its
+        # module attributes is the seam: no monkeypatching of the real modules.
+        self.us.shutil = types.SimpleNamespace(which=lambda name: "/usr/bin/" + name)
+        self.calls = []
+        self.us.gum_picker = lambda creds, domain: self.calls.append(("gum", domain)) or 7
+
+    def run_menu(self, returncode, stdout):
+        self.calls.clear()
+        self.us.subprocess = types.SimpleNamespace(
+            run=lambda argv, **kw: self.calls.append(("menu", argv)) or types.SimpleNamespace(
+                returncode=returncode, stdout=stdout),
+            TimeoutExpired=subprocess.TimeoutExpired,
+            Popen=subprocess.Popen,
+        )
+        self.us.shutil = types.SimpleNamespace(which=lambda name: "/usr/bin/" + name)
+
+    def test_a_row_carries_the_index_in_the_subtext(self):
+        rows = self.us.menu_options(self.creds)
+        self.assertEqual(rows, ["\tWork · FixUp — chef@example.test\t0",
+                                "\tWork · FixUp — chef@example.test\t1"])
+
+    def test_rows_are_distinguishable_even_with_identical_labels(self):
+        # The menu returns "<label>\t<subtext>", so only the subtext can tell
+        # two identically labelled entries apart.
+        first, second = self.us.menu_options(self.creds)
+        self.assertEqual(first.rsplit("\t", 1)[1], "0")
+        self.assertEqual(second.rsplit("\t", 1)[1], "1")
+
+    def test_the_prompt_is_one_argument_and_the_host_is_not_interpreted(self):
+        host = "evil'$(touch /tmp/pwned)'"
+        argv = self.us.menu_argv("KeePassXC — account for " + host, ["\ta\t0"])
+        self.assertEqual(argv[0], "omarchy-menu-select")
+        self.assertEqual(argv[1], "KeePassXC — account for " + host)
+        self.assertNotIn("--header", argv)      # no shell string to quote into
+        self.assertEqual(argv[2], "\ta\t0")
+
+    def test_the_menu_gets_a_width_and_a_double_dash_before_the_switches(self):
+        argv = self.us.menu_argv("p", ["\ta\t0"])
+        self.assertEqual(argv[argv.index("--") + 1], "--width")
+        self.assertEqual(argv[-1], "640")
+
+    def test_parse_reads_the_key_from_the_right(self):
+        # A title that itself contains a tab must not push the key out.
+        self.assertEqual(self.us.parse_menu_choice("Group · Ti\ttle — login\t2"), 2)
+        self.assertEqual(self.us.parse_menu_choice("plain label\t0"), 0)
+        self.assertEqual(self.us.parse_menu_choice("labelled\t\t3"), 3)
+
+    def test_parse_refuses_anything_it_cannot_read(self):
+        for text in ("", None, "no tab at all", "label\tnotanumber", "label\t-1"):
+            self.assertIsNone(self.us.parse_menu_choice(text), text)
+
+    def test_a_choice_comes_back_as_the_index_and_gum_is_not_used(self):
+        self.run_menu(0, "Work · FixUp — chef@example.test\t1\n")
+        self.assertEqual(self.us.open_picker(self.creds, "https://example.com/login"), 1)
+        self.assertEqual([c[0] for c in self.calls], ["menu"])
+
+    def test_cancelling_returns_none_without_opening_a_second_picker(self):
+        self.run_menu(1, "")
+        self.assertIsNone(self.us.open_picker(self.creds, "https://example.com/login"))
+        self.assertEqual([c[0] for c in self.calls], ["menu"])
+
+    def test_an_unsummonable_menu_falls_back_to_the_terminal(self):
+        # Exit 2 is omarchy-menu-select's "the shell would not take it".
+        self.run_menu(2, "")
+        self.assertEqual(self.us.open_picker(self.creds, "https://example.com/login"), 7)
+        self.assertEqual([c[0] for c in self.calls], ["menu", "gum"])
+
+    def test_a_broken_reply_falls_back_to_the_terminal(self):
+        self.run_menu(0, "not a row\n")
+        self.assertEqual(self.us.open_picker(self.creds, "https://example.com/login"), 7)
+
+    def test_without_the_menu_binary_only_gum_runs(self):
+        self.calls.clear()
+        self.us.shutil = types.SimpleNamespace(which=lambda name: None)
+        self.assertEqual(self.us.open_picker(self.creds, "https://example.com/login"), 7)
+        self.assertEqual(self.calls, [("gum", "example.com")])
+
+    def test_a_timeout_is_a_cancel(self):
+        def boom(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, 60)
+        self.calls.clear()
+        self.us.subprocess = types.SimpleNamespace(
+            run=boom, TimeoutExpired=subprocess.TimeoutExpired, Popen=subprocess.Popen)
+        self.us.shutil = types.SimpleNamespace(which=lambda name: "/usr/bin/" + name)
+        self.assertIsNone(self.us.open_picker(self.creds, "https://example.com/login"))
+        self.assertEqual(self.calls, [])
