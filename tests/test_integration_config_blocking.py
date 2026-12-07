@@ -117,6 +117,36 @@ class BlockingConfigCase(unittest.TestCase):
         self.assertEqual(self.blk.method, "both")
         self.assertTrue(self.blk.hosts.block_subdomains)
 
+    def test_google_consoles_are_exempt_from_the_blockers(self):
+        """The lists block Google's own consoles on sight, and the exemption is the fix.
+
+        `ads.google.com` is in the hosts list verbatim (it is the Ads console, not an ad
+        server), and EasyPrivacy matches the account widget's `/widget/callout` and GSI's
+        `/gsi/log`. Without the exemption the Ads console answers ERR_ACCESS_DENIED and the
+        account chip gives up with "Something went wrong. Refresh to try again or choose
+        another account." — no account switch and no sign-out.
+        """
+        whitelist = self.blk.whitelist      # type: ignore
+        self.assertIsInstance(whitelist, list,
+                              "content.blocking.whitelist must be configured at all")
+        patterns = [str(p) for p in whitelist]
+        for host in ("ads.google.com", "analytics.google.com", "myaccount.google.com",
+                     "accounts.google.com", "ogs.google.com"):
+            self.assertTrue(any(host in pattern for pattern in patterns),
+                            "%s must be exempt from the blocker" % host)
+
+    def test_the_whitelist_stays_narrow(self):
+        """An exemption names a host, never a scheme-wide wildcard.
+
+        `*://*/*` would switch blocking off everywhere while still reading like a short
+        allowlist, which is the mistake a later edit is most likely to make.
+        """
+        whitelist = self.blk.whitelist      # type: ignore
+        self.assertIsInstance(whitelist, list)
+        for pattern in (str(p) for p in whitelist):
+            self.assertNotRegex(pattern, r"^[*a-z]+://[*]/",
+                                "%r exempts every host, not one" % pattern)
+
     def test_our_own_lists_come_first(self):
         lists = list(self.blk.adblock.lists)
         self.assertGreaterEqual(len(lists), 2)

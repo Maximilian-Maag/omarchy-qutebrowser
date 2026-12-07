@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+- **Google's account menu and the Ads console are reachable again.** The hosts list carries
+  `ads.google.com` verbatim — it is the Ads *console*, not an ad server — and EasyPrivacy matches
+  the account widget's `/widget/callout` and GSI's `/gsi/log`. The Ads console therefore answered
+  `ERR_ACCESS_DENIED`, and the account chip inside any Google page gave up with "Something went
+  wrong. Refresh to try again or choose another account.", which left no way to switch account or
+  sign out. `content.blocking.whitelist` now names those five Google hosts, each as a host rather
+  than a scheme-wide wildcard, so ad delivery everywhere else is unchanged. Pi-hole blocks the
+  same host from the StevenBlack list — that half is a server-side allow entry and is not
+  something this config can reach.
+
 ### Security
 - **`install.sh` no longer runs a script from its own checkout as root.** It used to end with
   `sudo bash "$PLUGIN_DIR/bin/set-system-default"` (or `pkexec`). `$PLUGIN_DIR` is the user's own
