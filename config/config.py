@@ -182,7 +182,17 @@ c.content.blocking.hosts.block_subdomains = True
 # account or sign out. These are the user's own first-party Google surfaces; ad delivery on
 # every other site is untouched, so each entry names a host rather than a wildcard.
 c.content.blocking.whitelist = [
+    # The ad consoles have to stay reachable from the browser that runs the campaigns:
+    # the blockers treat the advertisers' own UI as ad traffic and the page dies on a
+    # subresource (Google Ads' preview/diagnostics hosts, Microsoft's legacy bingads
+    # redirect and its UET collector). Pi-hole carries the same allows.
     "*://ads.google.com/*",
+    "*://adwords.google.com/*",
+    "*://ads.microsoft.com/*",
+    "*://ui.ads.microsoft.com/*",
+    "*://bingads.microsoft.com/*",
+    "*://ads.bing.com/*",
+    "*://bat.bing.com/*",
     "*://analytics.google.com/*",
     "*://myaccount.google.com/*",
     "*://accounts.google.com/*",

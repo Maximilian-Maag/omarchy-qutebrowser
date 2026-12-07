@@ -135,6 +135,22 @@ class BlockingConfigCase(unittest.TestCase):
             self.assertTrue(any(host in pattern for pattern in patterns),
                             "%s must be exempt from the blocker" % host)
 
+    def test_microsoft_advertising_is_exempt_from_the_blockers(self):
+        """The other console this account buys ads in, blocked the same way.
+
+        `ads.microsoft.com` is fine at the DNS level, but the console's own flow goes
+        through `bingads.microsoft.com` (the legacy portal host) and `ads.bing.com`, and
+        both are ad servers to every list we ship — `ERR_ACCESS_DENIED` on the signup page.
+        `bat.bing.com` is the UET collector the tag on our own site posts to, so the same
+        exemption is what makes conversion tracking verifiable from this browser.
+        """
+        whitelist = self.blk.whitelist      # type: ignore
+        patterns = [str(p) for p in whitelist]
+        for host in ("ads.microsoft.com", "ui.ads.microsoft.com", "bingads.microsoft.com",
+                     "ads.bing.com", "bat.bing.com"):
+            self.assertTrue(any(host in pattern for pattern in patterns),
+                            "%s must be exempt from the blocker" % host)
+
     def test_the_whitelist_stays_narrow(self):
         """An exemption names a host, never a scheme-wide wildcard.
 
