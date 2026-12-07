@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Fixed
+- **Microsoft Advertising's console is reachable again.** `ads.microsoft.com` resolves normally, but
+  its account flow crosses `bingads.microsoft.com` (the legacy portal host) and `ads.bing.com`, and
+  every list we ship files both as ad servers — the signup page answered `ERR_ACCESS_DENIED`. The
+  whitelist now names those two hosts plus `ui.ads.microsoft.com` and `bat.bing.com`, the UET
+  collector our own site's tag posts to, so conversion tracking can be checked from this browser.
+  Pi-hole sinkholes `bingads.microsoft.com`, `ads.bing.com` and `bat.bing.com` from the same lists;
+  those allows are server-side entries and were added there too.
 - **Google's account menu and the Ads console are reachable again.** The hosts list carries
   `ads.google.com` verbatim — it is the Ads *console*, not an ad server — and EasyPrivacy matches
   the account widget's `/widget/callout` and GSI's `/gsi/log`. The Ads console therefore answered
