@@ -174,6 +174,20 @@ _tracker_list = _blocking_list("trackers.txt")
 c.content.blocking.enabled = True
 c.content.blocking.method = "both"      # hosts + adblock filter lists
 c.content.blocking.hosts.block_subdomains = True
+# Google's account menu and product consoles live on hosts the lists block on sight: the hosts
+# list carries `ads.google.com` verbatim (it is the Ads *console*, not an ad server), and
+# EasyPrivacy blocks the account widget's `/widget/callout` and the GSI `/gsi/log` endpoints.
+# The result was ERR_ACCESS_DENIED on the Ads console and an account chip that gave up with
+# "Something went wrong. Refresh to try again or choose another account." — no way to switch
+# account or sign out. These are the user's own first-party Google surfaces; ad delivery on
+# every other site is untouched, so each entry names a host rather than a wildcard.
+c.content.blocking.whitelist = [
+    "*://ads.google.com/*",
+    "*://analytics.google.com/*",
+    "*://myaccount.google.com/*",
+    "*://accounts.google.com/*",
+    "*://ogs.google.com/*",
+]
 # The upstream set is one list per purpose, not a pile of overlapping "complete" lists.
 # Measured on 2026-11-25 against the live files, comparing non-comment rule lines by exact
 # text; the three lists that were dropped and why:
