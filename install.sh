@@ -149,6 +149,7 @@ GREASEMONKEY_SCRIPTS=(
   omarchy-ms-signin-chrome-identity.js
   omarchy-chrome-identity.js
   omarchy-linkedin-root-redirect.js
+  primesign-gwt-load-nudge.js
 )
 
 # The userscripts, linked into BOTH the data dir (where qutebrowser looks up

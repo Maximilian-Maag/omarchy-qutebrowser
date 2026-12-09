@@ -123,6 +123,22 @@
       ]
     },
     {
+      "path": "userscripts/primesign-gwt-load-nudge.js",
+      "lang": "javascript",
+      "tests": [
+        "node",
+        "--test",
+        "tests/js/primesign-nudge.test.js"
+      ],
+      "equivalent": [
+        {
+          "line": 74,
+          "kind": "lt->le",
+          "reason": "sweep's `for (var i = 0; i < frames.length; i++)` loop bound: `<=` runs one extra iteration with frames[i] undefined, and frameText(undefined) throws inside its own try/catch and returns '', which the MIN_FRAME_TEXT guard then skips - the sweep dispatches the same events in the same order, so no page can tell the two apart."
+        }
+      ]
+    },
+    {
       "path": "reader/reader.js",
       "lang": "javascript",
       "tests": [
