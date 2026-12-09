@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Fixed
+- **PrimeSign's upload no longer hangs at "0 %".** GWT posts the document into a hidden iframe
+  and parses the JSON in its `onload`, and the document view waits for the rendered page image;
+  neither `load` reaches its handler in this browser, so the dialog stayed on "Uploading
+  Document… 0 %" (then "Preparing Document…") for ever while the server had already answered
+  with a `documentId`. The new `userscripts/primesign-gwt-load-nudge.js` re-dispatches both
+  events, only while a GWT dialog asks to wait, once per distinct iframe response (a second
+  `load` makes the app process the same upload twice and answer "An error occurred uploading the
+  document") and on a ~5 s cooldown for the image.
 - **Microsoft Advertising's console is reachable again.** `ads.microsoft.com` resolves normally, but
   its account flow crosses `bingads.microsoft.com` (the legacy portal host) and `ads.bing.com`, and
   every list we ship files both as ad servers — the signup page answered `ERR_ACCESS_DENIED`. The

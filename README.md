@@ -37,7 +37,7 @@ bash ~/.config/omarchy/plugins/Maximilian-Maag.qutebrowser/install.sh
 
 The install script:
 - Symlinks `config.py`, `themes.py`, `site-overrides.py` and `omarchy_webauthn.py` into `~/.config/qutebrowser/`
-- Symlinks the six Greasemonkey scripts (YouTube ad-block, cookie banners, the stock-Chrome identity halves and the LinkedIn root redirect) into `~/.local/share/qutebrowser/greasemonkey/`
+- Symlinks the seven Greasemonkey scripts (YouTube ad-block, cookie banners, the stock-Chrome identity halves, the LinkedIn root redirect and PrimeSign's GWT load nudge) into `~/.local/share/qutebrowser/greasemonkey/`
 - Symlinks the six userscripts into both `~/.local/share/qutebrowser/userscripts/` and `~/.config/qutebrowser/userscripts/`
 - Installs the `theme-set` hook into `~/.config/omarchy/hooks/theme-set.d/`
 - Records your current browser handlers, then sets qutebrowser as the default browser via `xdg-settings`/`xdg-mime`
@@ -51,7 +51,7 @@ The install script:
 bash ~/.config/omarchy/plugins/Maximilian-Maag.qutebrowser/install.sh --uninstall
 ```
 
-It removes the four config modules, the six Greasemonkey scripts, the six userscripts (from both
+It removes the four config modules, the seven Greasemonkey scripts, the six userscripts (from both
 directories), the `theme-set` hook, the active-theme state and the recorded browser defaults, and
 hands every MIME type it changed back to the handler that was there before — dropping the
 assignment instead where there was none. Runs twice, it does nothing the second time and still
@@ -418,6 +418,23 @@ the file:
 
     ~/.local/share/qutebrowser/userscripts/qute-ai-fix --export golem.de
 
+## GWT sites: PrimeSign
+
+PrimeSign (`prime-sign.com/primesign`) is a GWT app, and two of its steps wait for a `load`
+event the engine never delivers: the upload form posts into a hidden iframe and parses the
+JSON in its `onload`, and the document view waits for the rendered page image. Both handlers
+are attached and both events have already happened — the iframe body holds
+`{"name":…,"documentId":…}`, the image is `complete` — so the app sits on "Please wait…
+Uploading Document… 0 %" (or "Preparing Document…") for ever while the upload itself
+succeeded.
+
+`userscripts/primesign-gwt-load-nudge.js` re-dispatches those two events, and only while a
+GWT dialog asking to wait is on screen. The iframe is nudged once per distinct response: a
+second `load` on the upload frame makes the app process the same upload twice and answer "An
+error occurred uploading the document". The page image is re-dispatched on a ~5 s cooldown,
+because the app only reacts once its own progress handler is installed. The app's own error
+dialog is not treated as "waiting", so a genuinely rejected upload is left alone.
+
 ## Reader mode
 
 `,r` extracts the article (Mozilla Readability) and opens it in a clean,
@@ -508,6 +525,7 @@ omarchy-qutebrowser/
 │   ├── qute-reader          — reader mode: ingest page + open the reader tab (,r)
 │   ├── youtube-adblock.js   — Greasemonkey ad-blocking for YouTube
 │   ├── cookie-banner-remover.js — Greasemonkey cookie-consent remover
+│   ├── primesign-gwt-load-nudge.js — Greasemonkey: re-dispatches the load events GWT never gets
 │   └── cosmetic-filters.js  — Greasemonkey element hiding, filled in by tools/build_cosmetic.py
 ├── reader/
 │   ├── index.html           — reader page template

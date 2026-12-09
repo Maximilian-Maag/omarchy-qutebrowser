@@ -48,6 +48,7 @@ GREASEMONKEY_SCRIPTS=(
   omarchy-ms-signin-chrome-identity.js
   omarchy-chrome-identity.js
   omarchy-linkedin-root-redirect.js
+  primesign-gwt-load-nudge.js
 )
 USERSCRIPTS=(qute-yt-dl qute-keepassxc-setup qute-keepassxc-fill qute-zoom qute-ai-fix qute-reader)
 
