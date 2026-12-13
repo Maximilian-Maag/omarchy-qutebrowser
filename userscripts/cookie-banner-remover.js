@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cookie Banner Remover + Adblock Defuser (Omarchy)
 // @description  Automatic, reject-by-default cookie-consent handling: click "reject all" when it exists, fall back to accept only when there is no reject option, and remove the banner either way. Also defuses anti-adblock detection and removes "disable your ad blocker" walls (e.g. bild.de), plus a generic overlay fallback.
-// @version      4.4
+// @version      4.5
 // @author       omarchy-qutebrowser
 // @namespace    https://github.com/Maximilian-Maag/omarchy-qutebrowser
 // @match        *://*/*
@@ -765,6 +765,16 @@
         // A consent strip is a strip: 2–35 % of the viewport. The old 60 % ceiling let a
         // page-level container through, and that container was then removed whole.
         if (area2 < 0.02 * vw * vh || area2 > 0.35 * vw * vh) continue;
+        // …and it spans the viewport. The area window alone also admits an app's own command
+        // menu: secure.oesterreich.gv.at's header menu is a fixed 240×220 box whose items read
+        // "Abmelden / Einstellungen / Datenschutz" — COOKIE_WORD matches "datenschutz",
+        // ACTION_WORD matches "einstell", and it carries no <button> because the items are
+        // div[role=menuitem]. The sweep deleted the menu the moment it opened, so the profile
+        // could not be reached. A bar is viewport-wide; a menu is not.
+        if (r2.width < 0.5 * vw) continue;
+        // And never take a menu or navigation for consent, however it is worded: app menus
+        // routinely list "Datenschutz" and "Einstellungen" as items.
+        if (el2.querySelector('[role="menu"],[role="menuitem"],[role="menubar"],nav,[role="navigation"]')) continue;
         if (el2.querySelector('input, select, textarea, form')) continue;   // not a form
         if (el2.querySelector(BUTTONS)) continue;                          // handled above
         var txt2 = (el2.innerText || '').replace(/\s+/g, ' ');

@@ -316,6 +316,52 @@ test('barSweep removes a consent strip that has no buttons at all', () => {
   assert.strictEqual(strip.isConnected, false);
 });
 
+// The "strip with no buttons at all" branch is the last one with no shape test beyond
+// area, so an app's own command menu lands in it: secure.oesterreich.gv.at's header menu
+// reads "Abmelden / Einstellungen / Datenschutz", which matches CONSENT_WORDS
+// ("datenschutz") and ACTION_WORD ("einstell"), carries no <button> (its items are
+// div[role=menuitem]) and sits in a fixed 240×220 box — 5 % of the viewport. The sweep
+// removed the menu the moment it opened, so the profile could not be opened at all.
+test('barSweep keeps a fixed account menu whose items are role=menuitem', () => {
+  const notes = [];
+  const menu = el({
+    id: 'menu', text: 'Abmelden Einstellungen Datenschutz',
+    width: 240, height: 220, computed: { position: 'fixed', zIndex: '40' },
+    querySelector: (sel) => (sel.indexOf('menuitem') !== -1 ? { nodeType: 1 } : null),
+  });
+  const ctx = sandbox(slice(['styleOf', 'barSweep']), {
+    document: { querySelectorAll: () => [], body: { children: [menu] } },
+    window: { innerWidth: 1280, innerHeight: 800, getComputedStyle: (e) => e.__computed },
+    BUTTONS, label: () => '', isVisible: () => true,
+    REJECT_PATTERNS: [], ACCEPT_PATTERNS: [], decideConsent: () => null,
+    unlockScroll: () => {}, note: (a, d) => notes.push([a, d]),
+  });
+  ctx.barSweep();
+  assert.deepStrictEqual(notes, [], 'an app menu is not a consent bar');
+  assert.strictEqual(menu.isConnected, true);
+});
+
+test('barSweep treats only a viewport-wide box as a consent strip', () => {
+  const build = (width) => el({
+    id: 'box', text: 'We use cookies and tracking. Please give consent to continue using this site.',
+    width, height: 220, computed: { position: 'fixed', zIndex: '40' },
+    querySelector: () => null,
+  });
+  const run = (node) => {
+    const ctx = sandbox(slice(['styleOf', 'barSweep']), {
+      document: { querySelectorAll: () => [], body: { children: [node] } },
+      window: { innerWidth: 1280, innerHeight: 800, getComputedStyle: (e) => e.__computed },
+      BUTTONS, label: () => '', isVisible: () => true,
+      REJECT_PATTERNS: [], ACCEPT_PATTERNS: [], decideConsent: () => null,
+      unlockScroll: () => {}, note: () => {},
+    });
+    ctx.barSweep();
+    return node.isConnected;
+  };
+  assert.strictEqual(run(build(240)), true, 'a corner box is a menu/popover, not a bar');
+  assert.strictEqual(run(build(640)), false, 'half the viewport is the boundary and still a strip');
+});
+
 // ═══════════════════════════════════════════════════════════════════════════
 // The whole shipped IIFE, driven against a small fake DOM.
 // ═══════════════════════════════════════════════════════════════════════════

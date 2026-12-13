@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.19.6
 
 ### Fixed
+- **The profile menu on `secure.oesterreich.gv.at` stays open.** The header's "MM Profil" button
+  opens a fixed 240×220 menu reading "Abmelden / Einstellungen / Datenschutz". Every word of that
+  is consent vocabulary to the no-button strip branch — `datenschutz` is in `COOKIE_WORDS`,
+  `einstell` in `ACTION_WORD` — and the menu carries no `<button>` (its items are
+  `div[role=menuitem]`), so the sweep deleted the menu in the same tick it appeared: clicking the
+  profile did nothing at all, and the ID Austria self-service behind it was unreachable. A consent
+  strip has to be viewport-wide and must not be a menu or navigation; both are now required before
+  anything is removed.
 - **Microsoft Advertising's console is reachable again.** `ads.microsoft.com` resolves normally, but
   its account flow crosses `bingads.microsoft.com` (the legacy portal host) and `ads.bing.com`, and
   every list we ship files both as ad servers — the signup page answered `ERR_ACCESS_DENIED`. The
