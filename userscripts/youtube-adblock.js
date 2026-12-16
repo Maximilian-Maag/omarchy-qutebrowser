@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Ad-Free
 // @description  Remove YouTube ads, especially pre-roll/mid-roll video ads: strip ad data out of the player response before YouTube's player reads it, then skip or force-end any ad that still slips through. Ad requests are never answered locally — a fabricated response makes the player stop the video.
-// @version      3.1
+// @version      3.2
 // @author       omarchy-qutebrowser
 // @namespace    https://github.com/Maximilian-Maag/omarchy-qutebrowser
 // @match        *://*.youtube.com/*
@@ -75,8 +75,10 @@
     } catch (e) { return textOrObj; }
   }
 
-  // Player / watch-next endpoints that carry the ad schedule.
-  var PLAYER_RE = /\/youtubei\/v1\/(player|next|reel\/reel_watch_sequence|guide)|get_video_info/;
+  // Player / watch-next endpoints that carry the ad schedule. `get_watch` is the
+  // watch-page data call a mid-page navigation makes; it belongs to the same family,
+  // so it gets the same strip rather than being left as a way round it.
+  var PLAYER_RE = /\/youtubei\/v1\/(player|next|get_watch|reel\/reel_watch_sequence|guide)|get_video_info/;
 
   // ── 1a. window.ytInitialPlayerResponse / ytInitialData setter ──────────────
   // Runs at document-start, before YouTube's inline `var ytInitialPlayerResponse
@@ -214,22 +216,36 @@
 
   var adWasOn = false;
   var savedRate = null;      // the viewer's own speed, put back after the ad
+  var savedMuted = null;     // and whether they had muted it themselves
 
+  // Blast the ad through at 16× with the sound off.
+  //
+  // Seeking to `duration` was tried and dropped: the ad module keeps the frozen
+  // last frame (and `ad-showing`) until its own break handshake finishes, so a
+  // 20 s break took ~10 s of wall clock anyway and the content then stalled
+  // another ~8 s behind a black frame. Measured on a mid-page navigation: ads
+  // sat at 20/20 and 32/32 for 9–12 s each. At 16× the same breaks pass in
+  // about a second and playback starts straight away.
   function forceEnd(video) {
     try {
       if (!video) return;
       if (savedRate === null) savedRate = video.playbackRate;
-      var d = video.duration;
-      if (isFinite(d) && d > 0 && video.currentTime < d) video.currentTime = d;
-      if (video.playbackRate < 16) video.playbackRate = 16;   // blast through if seek is ignored
+      if (savedMuted === null) savedMuted = video.muted;
+      if (!video.muted) video.muted = true;
+      if (video.playbackRate < 16) video.playbackRate = 16;
     } catch (e) {}
   }
 
   function restore(video) {
-    // Restore whatever speed the viewer had — not a hard-coded 1×, which used to
-    // silently drop someone watching at 1.5×/2× back to normal after every ad.
-    try { if (video && savedRate !== null) video.playbackRate = savedRate; } catch (e) {}
+    // Restore whatever the viewer had — not a hard-coded 1× or unmuted, which
+    // used to drop someone watching at 1.5× (or watching muted) back to normal
+    // after every ad.
+    try {
+      if (video && savedRate !== null) video.playbackRate = savedRate;
+      if (video && savedMuted !== null) video.muted = savedMuted;
+    } catch (e) {}
     savedRate = null;
+    savedMuted = null;
   }
 
   function tick() {

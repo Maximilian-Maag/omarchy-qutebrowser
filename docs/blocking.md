@@ -136,6 +136,24 @@ it being scheduled at all; faking the request only breaks playback. A pre-existi
 `unbreak.txt` covers what playback needs) — the damage comes from answering on the
 player's own API endpoints.
 
+## An ad that still plays: race it, do not seek it
+
+The strip covers a player response that carries the ad schedule. When an ad is scheduled
+anyway — YouTube varies what it serves per session, and a break did appear on the same
+video and the same config minutes apart — the fallback is skipping it. The old fallback
+set `currentTime = duration`; that leaves the ad module holding the frozen last frame
+until its own break handshake finishes. Measured on a mid-page navigation: two breaks sat
+at `20/20` and `32/32` for 9–12 s each at 16×, and the content then stayed black for
+another ~8 s before `readyState` recovered.
+
+So the skip no longer seeks. It races the break at 16× with the sound off (`muted`, put
+back to whatever the viewer had, as is the speed). Measured with the same click path: the
+breaks that had a known duration passed in about a second each (`4/20 → 17/20`,
+`9/48 → 40/48`) instead of sitting frozen at their end; a break that was still loading
+(`duration` not yet known, `0/-1`) still held `ad-showing` for some seconds before the
+video started. `video.duration` is never written, so nothing depends on the ad module
+accepting a seek.
+
 ## Updating
 
 qutebrowser caches the *parsed* lists (`~/.local/share/qutebrowser/adblock-cache.dat`) and

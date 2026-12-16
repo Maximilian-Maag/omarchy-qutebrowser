@@ -171,15 +171,15 @@ test('adShowing, clickSkip and removeAdElements report honestly', () => {
   assert.strictEqual(readPastEnd, false, 'must not read the slot one past the end');
 });
 
-test('forceEnd ends a live ad but leaves a zero-length video alone', () => {
-  const ctx = sandbox(slice(['var adWasOn', 'var savedRate', 'forceEnd', 'restore']));
-  const zero = { duration: 0, currentTime: -1, playbackRate: 1 };
+test('forceEnd races a live ad through at 16x and leaves a zero-length video alone', () => {
+  const ctx = sandbox(slice(['var adWasOn', 'var savedRate', 'var savedMuted', 'forceEnd', 'restore']));
+  const zero = { duration: 0, currentTime: -1, playbackRate: 1, muted: false };
   ctx.forceEnd(zero);
-  assert.strictEqual(zero.currentTime, -1, 'a d == 0 guard must not seek');
-  const ad = { duration: 30, currentTime: 2, playbackRate: 1 };
+  assert.strictEqual(zero.currentTime, -1, 'nothing may seek: the ad module stalls on a seeked end');
+  const ad = { duration: 30, currentTime: 2, playbackRate: 1, muted: false };
   ctx.forceEnd(ad);
-  assert.strictEqual(ad.currentTime, 30);
-  assert.ok(ad.playbackRate >= 16);
+  assert.strictEqual(ad.currentTime, 2, 'the ad is not seeked to its end');
+  assert.ok(ad.playbackRate >= 16, 'it is raced instead');
   ctx.restore(ad);
   assert.strictEqual(ad.playbackRate, 1, 'the viewer speed is put back');
 });
@@ -187,9 +187,9 @@ test('forceEnd ends a live ad but leaves a zero-length video alone', () => {
 test('tick puts the viewer speed back only after an ad actually played', () => {
   const ctx = sandbox(
     slice(['var AD_DOM', 'removeAdElements', 'adShowing', 'clickSkip', 'var adWasOn',
-           'var savedRate', 'forceEnd', 'restore', 'tick']),
+           'var savedRate', 'var savedMuted', 'forceEnd', 'restore', 'tick']),
     { sbEnsurePolling: () => {} });
-  const video = { duration: 30, currentTime: 2, playbackRate: 1 };
+  const video = { duration: 30, currentTime: 2, playbackRate: 1, muted: false };
   const player = { classList: { contains: () => false } };
   ctx.document = {
     querySelector: (sel) => (sel.includes('movie_player') ? player
@@ -360,4 +360,35 @@ test('the eager poll stops at its deadline, not one tick late', () => {
   handle.setNow(90001);
   eager.cb();
   assert.ok(handle.log.cleared.includes(eager.id), 'past the deadline the poll is cleared');
+});
+
+test('get_watch is treated as a player endpoint too', () => {
+  const ctx = sandbox(slice(['var PLAYER_RE']));
+  assert.ok(ctx.PLAYER_RE.test('https://www.youtube.com/youtubei/v1/get_watch?prettyPrint=false'),
+    'a mid-page watch navigation carries the same ad schedule, so it must be stripped');
+  assert.ok(ctx.PLAYER_RE.test('https://www.youtube.com/youtubei/v1/player?key=1'));
+  assert.ok(!ctx.PLAYER_RE.test('https://www.youtube.com/youtubei/v1/log_event'),
+    'logging beacons must not be rewritten');
+});
+
+test('an ad that still plays is raced at 16x and silenced, never seeked', () => {
+  const ctx = sandbox(slice(['var savedRate', 'var savedMuted', 'forceEnd', 'restore']));
+  const video = { duration: 20, currentTime: 3, playbackRate: 1.5, muted: false };
+  ctx.forceEnd(video);
+  assert.strictEqual(video.playbackRate, 16, 'the break is raced through');
+  assert.strictEqual(video.muted, true, 'and is not audible while it is');
+  assert.strictEqual(video.currentTime, 3,
+    'seeking to the end leaves the ad module holding the last frame for ~10 s, so it must not seek');
+  ctx.restore(video);
+  assert.strictEqual(video.playbackRate, 1.5, "the viewer's own speed comes back");
+  assert.strictEqual(video.muted, false, 'and their own mute state, not a hard-coded unmuted');
+});
+
+test('a viewer who had muted playback stays muted after an ad', () => {
+  const ctx = sandbox(slice(['var savedRate', 'var savedMuted', 'forceEnd', 'restore']));
+  const video = { duration: 10, currentTime: 0, playbackRate: 1, muted: true };
+  ctx.forceEnd(video);
+  ctx.restore(video);
+  assert.strictEqual(video.muted, true, 'restore must not unmute a page the viewer muted');
+  assert.strictEqual(video.playbackRate, 1);
 });
