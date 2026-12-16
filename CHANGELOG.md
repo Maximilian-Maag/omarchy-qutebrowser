@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.19.6
 
 ### Fixed
 - **An ad that still gets scheduled is skipped instead of stalling the video.** The skip set
