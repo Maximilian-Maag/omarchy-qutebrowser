@@ -3,6 +3,17 @@
 ## Unreleased
 
 ### Fixed
+- **An ad that still gets scheduled is skipped instead of stalling the video.** The skip set
+  `currentTime = duration`, and the ad module then held the frozen last frame until its own
+  break handshake finished: measured on a mid-page navigation, two breaks sat at `20/20` and
+  `32/32` for 9–12 s each and the content stayed black for another ~8 s behind them. The skip
+  now races the break at 16× with the sound off and touches no seek position, and it puts
+  back the viewer's own speed and mute state rather than assuming 1× and unmuted. The same
+  click path passed its timed breaks in about a second each; a break still loading its
+  duration (`0/-1`) still costs a few seconds before the video starts.
+- **A watch-page data call no longer escapes the strip.** `/youtubei/v1/get_watch` — the
+  mid-page equivalent of `player`/`next` — was not in `PLAYER_RE`, so a response carrying
+  `adPlacements` would have gone through untouched had it arrived that way.
 - **PrimeSign's upload no longer hangs at "0 %".** GWT posts the document into a hidden iframe
   and parses the JSON in its `onload`, and the document view waits for the rendered page image;
   neither `load` reaches its handler in this browser, so the dialog stayed on "Uploading
