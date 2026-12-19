@@ -190,6 +190,15 @@ and consent banners are dismissed automatically with a reject-first policy (see
 the banner offers no reject option, a banner with no buttons at all is removed, and
 the sweep reaches inside shadow roots and same-origin iframes.
 
+Two kinds of host are exempt from that rejection: the stock-Chrome identity hosts
+(Google/Microsoft sign-in and the bot-managed sites, see `docs/anti-bot-identity.md`),
+and `openrouter.ai`. OpenRouter signs in through Clerk, whose SDK runs on `openrouter.ai`
+and writes its client/PKCE cookies on `clerk.openrouter.ai`; rejecting those third-party
+writes leaves the OAuth callback with no attempt and answers
+`err_code=authorization_invalid` after GitHub or Google has already authorised. qutebrowser
+evaluates the option against the first-party page URL, so the exception names
+`openrouter.ai` — a pattern on `clerk.openrouter.ai` alone would not reach the SDK call.
+
 Before anything is clicked or removed, the candidate has to look like consent at all:
 no form controls inside it, consent wording in its text, and — for the generic
 `[class*="gdpr"]`-style selectors and the overlay/bar shape rules — an element that is

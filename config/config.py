@@ -473,6 +473,16 @@ except Exception:
 for _host in _STOCK_CHROME_HOSTS:
     config.set("content.cookies.accept", "all", _host)                  # noqa: F821
 
+# OpenRouter signs in through Clerk, whose FAPI lives on clerk.openrouter.ai. The Clerk
+# SDK runs on openrouter.ai and writes its client/PKCE cookies to that other origin — a
+# third-party cookie write the "no-3rdparty" default rejects. The OAuth callback then
+# finds no attempt and answers err_code=authorization_invalid, even though GitHub/Google
+# already authorised the user. qutebrowser evaluates this option against the FIRST-PARTY
+# page URL (browser/webengine/cookies.py `_accept_cookie` uses request.firstPartyUrl), so
+# the exception belongs on openrouter.ai, not on clerk.openrouter.ai.
+for _host in ("https://openrouter.ai", "https://openrouter.ai/*"):
+    config.set("content.cookies.accept", "all", _host)                  # noqa: F821
+
 # Bot-detection ALSO probes canvas and reads detection headers: a canvas that cannot be read
 # at all is the classic automation signal (a suite treats a blocked read as a fake or tampered
 # browser, exactly as Google and Microsoft do), and send-Do-Not-Track is a further outlier. On
