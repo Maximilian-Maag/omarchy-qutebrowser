@@ -145,6 +145,16 @@ class StockChromeIdentity(unittest.TestCase):
             self.assertTrue(self.patterns_matching("content.headers.user_agent", host),
                             "sign-in host %s lost its User-Agent override" % host)
 
+    def test_openrouter_accepts_third_party_cookies_for_the_clerk_handshake(self):
+        # Clerk's SDK runs on openrouter.ai and sets its client/PKCE cookies on
+        # clerk.openrouter.ai. qutebrowser matches content.cookies.accept against the
+        # first-party URL, so the exception has to name openrouter.ai itself — a pattern
+        # on clerk.openrouter.ai alone would leave the handshake rejected and the
+        # callback answering err_code=authorization_invalid.
+        for pattern in ("https://openrouter.ai", "https://openrouter.ai/*"):
+            self.assertIn(("content.cookies.accept", "all", pattern), self.config.sets,
+                          "openrouter.ai does not get third-party cookies (%s)" % pattern)
+
 
 if __name__ == "__main__":
     unittest.main()

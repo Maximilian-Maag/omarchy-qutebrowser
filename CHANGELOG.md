@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **OpenRouter's GitHub and Google sign-in completes again.** The Clerk SDK on
+  `openrouter.ai` writes its client/PKCE cookies to `clerk.openrouter.ai`, a third-party
+  write the `no-3rdparty` default rejected; the OAuth callback then answered
+  `err_code=authorization_invalid` even though GitHub had authorised and finished 2FA.
+  `openrouter.ai` now has the same third-party-cookie exception the stock-Chrome sign-in
+  hosts carry. qutebrowser evaluates `content.cookies.accept` against the first-party URL,
+  so the exception is on `openrouter.ai`; `tests/test_integration_config_identity.py`
+  pins both host patterns.
+
 ## 1.19.6
 
 ### Fixed
