@@ -154,6 +154,10 @@ already that Chrome UA — the token is gone upstream — so the per-host overri
 redundant insurance rather than the mechanism, and the client hints are what does the work;
 see `docs/anti-bot-identity.md`.
 
+Twitch sign-in uses the same identity: its Kasada KPSDK integrity check
+(`passport.twitch.tv/integrity`) refuses a non-Chrome fingerprint, which left the Google
+callback on `noredirect.twitch.tv` as a blank tab and the login never completed.
+
 LinkedIn is a special case on top of that: its Cloudflare hard block is **path-scoped**. The bare
 root URL `https://www.linkedin.com/` is answered with "Sorry, you have been blocked" while `/login`,
 `/feed/` and `/jobs/` load normally in the same engine on the same address (measured; see

@@ -69,7 +69,8 @@ EXCEPTIONS = {
         "allowed": ("userAgentData", "pdfViewerEnabled"),
         "must_not_match": ("google.com", "gstatic.com", "youtube.com", "googleusercontent.com",
                            "live.com", "microsoft.com", "microsoftonline.com", "apple.com"),
-        "must_match_only": ("linkedin.com", "kleinanzeigen.de", "immowelt.de", "cults3d.com"),
+        "must_match_only": ("linkedin.com", "kleinanzeigen.de", "immowelt.de", "twitch.tv",
+                            "cults3d.com"),
     },
 }
 

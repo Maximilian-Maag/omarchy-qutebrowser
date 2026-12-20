@@ -437,6 +437,13 @@ _STOCK_CHROME_HOSTS = (
     "https://*.kleinanzeigen.de/*",
     "https://www.immowelt.de", "https://www.immowelt.de/*",
     "https://*.immowelt.de/*",
+    # Twitch sign-in. Kasada's KPSDK runs on the login page and on the noredirect callback, and
+    # the auth handshake is posted through passport.twitch.tv/integrity. The integrity check
+    # refuses a fingerprint that is not Chrome's (qutebrowser#7686), so the handshake never
+    # finishes and the callback popup is left as a blank tab. The wildcard covers every auth
+    # subdomain (noredirect, passport, auth, gql) so the request headers agree with the page.
+    "https://www.twitch.tv", "https://www.twitch.tv/*",
+    "https://*.twitch.tv/*",
     # Cloudflare managed challenge on the Cults3D download redirect. The bare host and every path:
     # the challenge page is served under /f/a/<token>, and the `?__cf_chl_rt_tk=` retry URL is the
     # same document.
