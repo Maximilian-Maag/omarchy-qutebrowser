@@ -10,6 +10,11 @@ Certain sites stop working with a block or challenge page instead of content:
   rapid taps or clicks, JavaScript disabled or not working, automated (bot) activity on your
   network, use of developer or inspection tools."
 - **Kleinanzeigen** — the same class of managed bot-detection challenge.
+- **Twitch sign-in** — after choosing a Google account, the login popup lands on
+  `noredirect.twitch.tv/auth/callback/popup/login` and stays blank, and the login never
+  completes. Twitch guards the handshake with Kasada's KPSDK (loaded on the login page and
+  the noredirect callback) and `passport.twitch.tv/integrity`; the integrity check refuses a
+  fingerprint that is not Chrome's (qutebrowser#7686), so the callback cannot finish.
 - **Cults3D download redirect** (`spark.cults3d.com`) — a Cloudflare "Performing security
   verification" page with a Turnstile "Verify you are human" checkbox that never completes. The
   page's own retry cookie climbs (`cf_chl_rc_ni=8`, 9, …) while the challenge stays up. Measured

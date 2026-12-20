@@ -11,6 +11,12 @@
   hosts carry. qutebrowser evaluates `content.cookies.accept` against the first-party URL,
   so the exception is on `openrouter.ai`; `tests/test_integration_config_identity.py`
   pins both host patterns.
+- **Twitch's Google sign-in completes again.** The handshake runs Kasada's KPSDK on the login
+  page and on `noredirect.twitch.tv`, and posts the auth code through
+  `passport.twitch.tv/integrity`. The integrity check refuses a fingerprint that is not
+  Chrome's (qutebrowser#7686), so the Google callback tab stayed blank and the login never
+  finished. `www.twitch.tv` and the `*.twitch.tv` auth subdomains now get the stock-Chrome
+  identity, in both the request half and `userscripts/omarchy-chrome-identity.js`.
 
 ## 1.19.6
 
